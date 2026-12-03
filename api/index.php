@@ -1,4 +1,63 @@
-
 <?php
 
-require __DIR__ . '/../public/index.php';
+// Hanya abaikan E_DEPRECATED. JANGAN masukkan E_STRICT (sudah dihapus di PHP 8.4+)
+error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
+
+use Illuminate\Http\Request;
+
+define('LARAVEL_START', microtime(true));
+
+/* 
+* Vercel: filesystem read-only kecuali /tmp. 
+* Arahkan semua cache/log/session Laravel ke /tmp atau ke driver yang tidak butuh disk. 
+*/
+$tmp = sys_get_temp_dir().'/inventory-laravel';
+
+$serverlessEnv = [ 
+    'APP_CONFIG_CACHE'   => $tmp.'/bootstrap/config.php', 
+    'APP_EVENTS_CACHE'   => $tmp.'/bootstrap/events.php', 
+    'APP_PACKAGES_CACHE' => $tmp.'/bootstrap/packages.php', 
+    'APP_ROUTES_CACHE'   => $tmp.'/bootstrap/routes.php', 
+    'APP_SERVICES_CACHE' => $tmp.'/bootstrap/services.php', 
+    'VIEW_COMPILED_PATH' => $tmp.'/framework/views', 
+    'LOG_CHANNEL'        => 'stderr', 
+    'SESSION_DRIVER'     => 'array', 
+    'CACHE_STORE'        => 'array', 
+]; 
+
+foreach ($serverlessEnv as $key => $value) { 
+    if (getenv($key) === false || getenv($key) === '') { 
+        putenv("$key=$value"); 
+        $_ENV[$key] = $value; 
+        $_SERVER[$key] = $value; 
+    } 
+} 
+
+foreach (['bootstrap', 'framework/cache/data', 'framework/sessions', 'framework/views', 'logs'] as $dir) { 
+    $path = $tmp.'/'.$dir; 
+    if (! is_dir($path)) { 
+        mkdir($path, 0775, true); 
+    } 
+} 
+
+require __DIR__.'/../vendor/autoload.php'; 
+
+$app = require __DIR__.'/../bootstrap/app.php'; 
+
+$app->useStoragePath($tmp); 
+
+// Supaya Laravel tidak menganggap "/api" sebagai folder skrip 
+$_SERVER['SCRIPT_NAME'] = '/index.php'; 
+$_SERVER['PHP_SELF'] = '/index.php'; 
+$SERVER['SCRIPT_FILENAME'] = __DIR__.'/../public/index.php'; 
+
+// ==========================================
+// PERBAIKAN UNTUK LARAVEL 10 KE BAWAH
+// ==========================================
+$kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+$response = $kernel->handle(
+    $request = Request::capture()
+);
+$response->send();
+
+$kernel->terminate($request, $response);
